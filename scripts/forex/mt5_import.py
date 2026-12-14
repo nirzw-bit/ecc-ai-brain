@@ -69,11 +69,29 @@ def parse_timestamp(row, zone):
         return localize(parsed, zone)
     return parsed.astimezone(timezone.utc)
 
-def read_mt5_bars(source, timezone_name):
+def resolve_timezone(timezone_name):
+    name = timezone_name.strip().upper()
+    if name in ("UTC", "GMT", "Z"):
+        return timezone.utc
+    if name.startswith("UTC+") or name.startswith("UTC-"):
+        sign = 1 if name[3] == "+" else -1
+        parts = name[4:].split(":")
+        if len(parts) == 1 and len(parts[0]) == 4:
+            hours, minutes = int(parts[0][:2]), int(parts[0][2:])
+        elif len(parts) == 2:
+            hours, minutes = int(parts[0]), int(parts[1])
+        else:
+            raise ValueError("fixed offset must use UTC+HH:MM or UTC-HH:MM")
+        if hours > 14 or minutes > 59 or (hours == 14 and minutes != 0):
+            raise ValueError("fixed UTC offset is outside the supported range")
+        return timezone(sign * timedelta(hours=hours, minutes=minutes))
     try:
-        zone = ZoneInfo(timezone_name)
+        return ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError as exc:
-        raise ValueError("unknown IANA timezone: " + timezone_name) from exc
+        raise ValueError("unknown IANA timezone or unsupported fixed offset: " + timezone_name) from exc
+
+def read_mt5_bars(source, timezone_name):
+    zone = resolve_timezone(timezone_name)
     source = Path(source)
     with source.open("r", encoding="utf-8-sig", newline="") as f:
         sample = f.read(8192)
