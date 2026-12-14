@@ -66,6 +66,10 @@ class Mt5ImportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "strictly increasing"):
                 mt5.read_mt5_bars(source, "Africa/Kampala")
 
+    def test_fixed_utc_offset_requires_no_extra_timezone_package(self):
+        zone = mt5.resolve_timezone("UTC+03:00")
+        self.assertEqual(zone.utcoffset(None).total_seconds(), 10800)
+
     def test_rejects_ambiguous_dst_timestamp(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "mt5.csv"
