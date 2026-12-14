@@ -72,3 +72,13 @@ python3 scripts/forex/mt5_import.py \
 Replace the timezone with the verified broker-server timezone; `Africa/Kampala` is only an example and must not be assumed. On Windows, use `py` instead of `python3` if required.
 
 Outputs are written to `data/mt5/` by default. The report status `CANDIDATE` means the import and freshness check completed; it is **not** historical acceptance. A separate independent reconciliation, ATR reproduction and manual gap review remain mandatory. A stale import returns `BLOCKED` and a non-zero exit code.
+
+After a candidate import, run the independent verifier:
+
+```bash
+python3 scripts/forex/mt5_verify.py --input-dir data/mt5
+```
+
+It independently reconstructs H1/H4 from the normalized M1 source, compares timestamps/OHLC/source counts, verifies SHA-256 hashes and cross-checks Wilder ATR(14). It writes `data/mt5/mt5-verification-report.json`.
+
+A technical PASS still does not approve backtesting: this intake is bid-only unless a separately verified tick export provides bid and ask, and broker spread/commission/swap/slippage assumptions remain unverified.
