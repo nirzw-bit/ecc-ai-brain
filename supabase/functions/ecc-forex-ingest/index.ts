@@ -23,6 +23,21 @@ type TwelveDataResponse = {
   values?: TwelveDataValue[];
 };
 
+type CandleRow = {
+  provider: string;
+  symbol: string;
+  timeframe: string;
+  candle_time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  price_basis: string;
+  provider_timezone: string;
+  retrieved_at: string;
+  provider_meta: Record<string, string | null>;
+};
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -47,7 +62,7 @@ function constantTimeEqual(a: string, b: string): boolean {
 
 function parseProviderUtc(value: string): string {
   const normalized = value.includes("T") ? value : value.replace(" ", "T");
-  const hasZone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(normalized);
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
   const parsed = Date.parse(hasZone ? normalized : normalized + "Z");
   if (!Number.isFinite(parsed)) {
     throw new Error("invalid_provider_datetime");
@@ -151,7 +166,7 @@ Deno.serve(async (req: Request) => {
 
   const retrievedAt = new Date();
   const retrievedAtIso = retrievedAt.toISOString();
-  const completeRows = [];
+  const completeRows: CandleRow[] = [];
   let skippedIncomplete = 0;
 
   try {
