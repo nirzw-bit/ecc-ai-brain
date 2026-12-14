@@ -16,6 +16,10 @@ class FreshnessTests(unittest.TestCase):
         end=datetime(2026,1,10,12,tzinfo=timezone.utc); last=end-timedelta(hours=49)
         r=g.freshness(end.isoformat(),end.isoformat(),"2026-01-09T00:00:00Z",last.isoformat(),3600,[])
         self.assertEqual(r["status"],"PASS")
+    def test_sunday_weekend_grace_allows_friday_last_candle(self):
+        end=datetime(2026,1,11,12,tzinfo=timezone.utc); last=end-timedelta(hours=49)
+        r=g.freshness(end.isoformat(),end.isoformat(),"2026-01-11T23:59:59Z",last.isoformat(),3600,[])
+        self.assertEqual(r["status"],"PASS")
     def test_declared_holiday_closure_uses_bounded_grace(self):
         end=datetime(2026,1,7,12,tzinfo=timezone.utc); last=end-timedelta(hours=97)
         closure=[{"start_utc":"2026-01-07T00:00:00Z","end_utc":"2026-01-08T00:00:00Z"}]
@@ -74,8 +78,18 @@ class ReconstructionTests(unittest.TestCase):
         with p.open("w",newline="") as f:
             w=csv.DictWriter(f,fieldnames=rows[0].keys());w.writeheader();w.writerows(rows)
         self.assertEqual(g.reconcile(3600,self.buckets,self.asof())["status"],"FAIL")
+    def test_out_of_order_published_candles_fail(self):
+        rows=self.rows+[(self.base+timedelta(hours=1),1.2525,1.2540,1.2520,1.2535)]
+        self.write_raw(rows); self.buckets,self.meta=g.reconstruct(); self.write_published()
+        p=Path("data/gbpusd-h1-bid.csv")
+        with p.open(newline="") as f: published=list(csv.DictReader(f))
+        self.assertGreater(len(published),1)
+        published.reverse()
+        with p.open("w",newline="") as f:
+            w=csv.DictWriter(f,fieldnames=published[0].keys());w.writeheader();w.writerows(published)
+        self.assertEqual(g.reconcile(3600,self.buckets,self.asof())["status"],"FAIL")
     def test_duplicate_raw_timestamp_fails(self):
-        self.write_raw(self.rows+[self.rows[0]])
+        self.write_raw(self.rows+[self.rows[-1]])
         with self.assertRaisesRegex(ValueError,"duplicate"): g.reconstruct()
     def test_out_of_order_raw_records_fail(self):
         self.write_raw([self.rows[1],self.rows[0],self.rows[2]])
