@@ -35,6 +35,18 @@ class Mt5ImportTests(unittest.TestCase):
             self.assertEqual(report["derived_outputs"][1]["rows"], 1)
             self.assertIn("Bid-only", report["limitations"][0])
 
+    def test_forming_last_minute_is_not_treated_as_completed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "mt5.csv"
+            self.write_export(source, [
+                ["2026.12.14", "03:00:00", "1.25", "1.251", "1.249", "1.2505", "1", "0", "10"],
+                ["2026.12.14", "03:01:00", "1.25", "1.251", "1.249", "1.2505", "1", "0", "10"]
+            ])
+            acquired = datetime(2026, 12, 14, 0, 1, 30, tzinfo=timezone.utc)
+            report = mt5.import_export(source, "Africa/Kampala", "Demo Broker", "Demo Server", Path(tmp) / "out", acquired)
+            self.assertEqual(report["freshness"]["forming_or_incomplete_m1_rows"], 1)
+            self.assertEqual(report["freshness"]["latest_completed_m1_start_utc"], "2026-12-14T00:00:00+00:00")
+
     def test_stale_export_is_blocked(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "mt5.csv"
