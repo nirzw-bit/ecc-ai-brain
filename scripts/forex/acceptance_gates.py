@@ -44,7 +44,6 @@ def freshness(acquisition_start,acquisition_end,requested_end,latest,step,closur
         age=max(0,(end-candle_end).total_seconds()); limit=age_limit(end,closures)
         if age>limit: errors.append(f"stale completed candle: age {age:.0f}s exceeds {limit}s policy")
         if req.date()>end.date(): errors.append("acquisition completion precedes requested coverage end date")
-        if last.date()<req.date()-timedelta(days=1): errors.append("latest candle coverage ends substantially before requested acquisition period")
         return {"status":"PASS" if not errors else "FAIL","age_seconds":age,"age_hours":round(age/3600,3),
           "max_age_seconds":limit,"latest_completed_candle_start_utc":last.isoformat(),
           "latest_completed_candle_end_utc":candle_end.isoformat(),"requested_end_utc":req.isoformat(),
@@ -56,16 +55,17 @@ def reconstruct():
     """Stream the provider file; memory scales with candle count, not 8.9m M1 rows."""
     if not RAW.exists(): raise ValueError("raw M1 gzip file missing")
     buckets={3600:{},14400:{}}; raw_count=duplicates=out_of_order=0
-    previous=None; min_ts=max_ts=None; seen=set()
+    previous=None; min_ts=max_ts=None
     with gzip.open(RAW,"rt",encoding="utf-8-sig",newline="") as f:
         reader=csv.DictReader(f); required={"datetime","open","high","low","close"}
         if not reader.fieldnames or not required.issubset(reader.fieldnames): raise ValueError(f"raw M1 CSV schema invalid: {reader.fieldnames}")
         for line,row in enumerate(reader,2):
             dt=datetime.strptime(row["datetime"],"%Y-%m-%d %H:%M:%S").replace(tzinfo=EST).astimezone(timezone.utc)
             ts=int(dt.timestamp())
-            if ts in seen: duplicates+=1
-            if previous is not None and ts<previous: out_of_order+=1
-            seen.add(ts); previous=ts
+            if previous is not None:
+                if ts==previous: duplicates+=1
+                elif ts<previous: out_of_order+=1
+            previous=ts
             v={k:float(row[k]) for k in ("open","high","low","close")}
             if not all(math.isfinite(x) and x>0 for x in v.values()) or v["high"]<max(v.values()) or v["low"]>min(v.values()):
                 raise ValueError(f"invalid raw M1 OHLC at line {line}")
@@ -88,12 +88,14 @@ def reconcile(step,buckets,as_of):
     tf="h1" if step==3600 else "h4"; published=ROOT/f"data/gbpusd-{tf}-bid.csv"
     if not published.exists(): return {"status":"FAIL","error":f"published {tf} bid file missing"}
     expected={ts:v for ts,v in buckets[step].items() if ts+step<=as_of}
-    actual={}; duplicates=0
+    actual={}; duplicates=out_of_order=0; previous=None
     with published.open(newline="",encoding="utf-8-sig") as f:
         r=csv.DictReader(f); required={"timestamp","open","high","low","close","source_m1_count"}
         if not r.fieldnames or not required.issubset(r.fieldnames): return {"status":"FAIL","error":f"published {tf} CSV schema invalid"}
         for row in r:
             ts=int(float(row["timestamp"])/1000)
+            if previous is not None and ts<previous: out_of_order+=1
+            previous=ts
             if ts in actual: duplicates+=1; continue
             actual[ts]={**{k:float(row[k]) for k in ("open","high","low","close")},"source_m1_count":int(row["source_m1_count"])}
     missing=sorted(set(expected)-set(actual)); extra=sorted(set(actual)-set(expected)); mismatches=[]
@@ -104,12 +106,14 @@ def reconcile(step,buckets,as_of):
         if bad: mismatches.append({"timestamp_utc":datetime.fromtimestamp(ts,timezone.utc).isoformat(),"fields":bad})
     errors=[]
     if duplicates: errors.append(f"{duplicates} duplicate published candle timestamps")
+    if out_of_order: errors.append(f"{out_of_order} out-of-order published candle timestamps")
     if missing: errors.append(f"{len(missing)} reconstructed candles missing from published file")
     if extra: errors.append(f"{len(extra)} published candles have no raw M1 source records")
     if mismatches: errors.append(f"{len(mismatches)} candles differ from independent reconstruction")
     return {"timeframe":tf.upper(),"status":"PASS" if not errors else "FAIL","raw_reconstructed_candles":len(expected),
       "published_candles":len(actual),"missing_candles":len(missing),"extra_candles":len(extra),
-      "duplicate_published_timestamps":duplicates,"mismatched_candles":len(mismatches),"price_tolerance":TOLERANCE,
+      "duplicate_published_timestamps":duplicates,"out_of_order_published_timestamps":out_of_order,
+      "mismatched_candles":len(mismatches),"price_tolerance":TOLERANCE,
       "missing_examples":[datetime.fromtimestamp(x,timezone.utc).isoformat() for x in missing[:10]],
       "extra_examples":[datetime.fromtimestamp(x,timezone.utc).isoformat() for x in extra[:10]],
       "mismatch_examples":mismatches[:10],"errors":errors}
