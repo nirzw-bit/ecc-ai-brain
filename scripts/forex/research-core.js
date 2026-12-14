@@ -71,13 +71,16 @@ export function weightedAverageEntry(entries) {
   return weighted / volume;
 }
 
-export function validateStrategyConfig({ strategy, entries, levels, lots, riskPct, rangingFilterVerified = false }) {
+export function validateStrategyConfig({ strategy, entries, levels, lots, riskPct, rangingFilterVerified = false, activeBaskets = 0, dailyLossPct = 0, drawdownPct = 0 }) {
   const errors = [];
   const count = Number(strategy === "grid" ? levels : entries);
   if (!Number.isInteger(count) || count < 1) errors.push("At least one entry/level is required.");
   if (strategy === "dca" && count > LIMITS.maxDcaEntries) errors.push("DCA is limited to three entries.");
   if (strategy === "grid" && count > LIMITS.maxGridLevelsPerDirection) errors.push("Grid is limited to three levels per direction.");
   if (strategy === "grid" && !rangingFilterVerified) errors.push("Grid requires a verified ranging-market filter.");
+  if (!Number.isInteger(Number(activeBaskets)) || Number(activeBaskets) < 0 || Number(activeBaskets) >= 1) errors.push("Only one simultaneous research basket is allowed; close the existing basket before opening another.");
+  if (!Number.isFinite(Number(dailyLossPct)) || Number(dailyLossPct) < 0 || Number(dailyLossPct) >= LIMITS.maxDailyLossPct) errors.push("Daily simulated loss must remain below 1%.");
+  if (!Number.isFinite(Number(drawdownPct)) || Number(drawdownPct) < 0 || Number(drawdownPct) >= LIMITS.maxDrawdownPct) errors.push("Research drawdown must remain below 5%.");
   if (!Number.isFinite(Number(lots)) || Number(lots) <= 0) errors.push("Lots per entry must be positive.");
   if (!Number.isFinite(Number(riskPct)) || Number(riskPct) <= 0 || Number(riskPct) > LIMITS.maxBasketRiskPct) {
     errors.push("Basket risk must be above zero and no more than 0.5%.");
@@ -113,4 +116,59 @@ export function summarizeTrades(trades) {
     profitFactor: grossLoss === 0 ? (grossProfit > 0 ? Infinity : null) : grossProfit / grossLoss,
     maxDrawdownAbsolute: maxDrawdown
   };
+}
+
+export function calculatePipsDifference(startPrice, endPrice, pipSize = 0.0001) {
+  const start = finitePositive(startPrice, "Start price");
+  const end = finitePositive(endPrice, "End price");
+  const pip = finitePositive(pipSize, "Pip size");
+  return (end - start) / pip;
+}
+
+export function calculateTradePnl({ side, entryPrice, exitPrice, lots, pipValuePerLot, costs, pipSize = 0.0001 }) {
+  const direction = String(side).toUpperCase();
+  if (direction !== "BUY" && direction !== "SELL") throw new RangeError("Side must be BUY or SELL");
+  const entry = finitePositive(entryPrice, "Entry price");
+  const exit = finitePositive(exitPrice, "Exit price");
+  const volume = finitePositive(lots, "Lots");
+  const pipValue = finitePositive(pipValuePerLot, "Pip value per lot");
+  const pip = finitePositive(pipSize, "Pip size");
+  const transactionCosts = Number(costs);
+  if (!Number.isFinite(transactionCosts) || transactionCosts < 0) throw new RangeError("Transaction costs must be explicitly supplied and cannot be negative");
+  const signedPips = (exit - entry) / pip * (direction === "BUY" ? 1 : -1);
+  const grossPnl = signedPips * volume * pipValue;
+  return { side: direction, pips: signedPips, grossPnl, transactionCosts, netPnl: grossPnl - transactionCosts };
+}
+
+export function calculateWilderAtr(bars, period = 14, pipSize = 0.0001) {
+  if (!Array.isArray(bars) || !Number.isInteger(period) || period < 1 || bars.length < period + 1) {
+    throw new RangeError("ATR requires at least period + 1 OHLC bars");
+  }
+  const ranges = [];
+  for (let i = 1; i < bars.length; i++) {
+    const previousClose = finitePositive(bars[i - 1].close, "Previous close");
+    const high = finitePositive(bars[i].high, "High");
+    const low = finitePositive(bars[i].low, "Low");
+    if (high < low) throw new RangeError("High cannot be below low");
+    ranges.push(Math.max(high - low, Math.abs(high - previousClose), Math.abs(low - previousClose)));
+  }
+  let atr = ranges.slice(0, period).reduce((sum, value) => sum + value, 0) / period;
+  for (const tr of ranges.slice(period)) atr = ((period - 1) * atr + tr) / period;
+  const pip = finitePositive(pipSize, "Pip size");
+  return { period, atrPrice: atr, atrPips: atr / pip, trueRangeCount: ranges.length };
+}
+
+export function checkResearchStops({ dayStartEquity, currentEquity, peakEquity, activeBaskets = 0 }) {
+  const start = finitePositive(dayStartEquity, "Day-start equity");
+  const current = finitePositive(currentEquity, "Current equity");
+  const peak = finitePositive(peakEquity, "Peak equity");
+  const dailyLossPct = Math.max(0, (start - current) / start * 100);
+  const drawdownPct = calculateDrawdownPct(peak, current);
+  const count = Number(activeBaskets);
+  const reasons = [];
+  if (!Number.isInteger(count) || count < 0 || count > 1) reasons.push("Invalid active basket count.");
+  if (count >= 1) reasons.push("One research basket is already active.");
+  if (dailyLossPct >= LIMITS.maxDailyLossPct) reasons.push("Daily simulated loss limit reached.");
+  if (drawdownPct >= LIMITS.maxDrawdownPct) reasons.push("Research drawdown stop reached.");
+  return { status: reasons.length ? "BLOCKED" : "WITHIN_RESEARCH_LIMITS", dailyLossPct, drawdownPct, activeBaskets: count, reasons };
 }
