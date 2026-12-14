@@ -29,5 +29,7 @@ jobs:
         run: node scripts/local-smoke.mjs
       - name: Check restore tool syntax
         run: node --check scripts/restore-backup.mjs
+      - name: Check Forex console JavaScript syntax
+        run: node --check scripts/forex/research-console.js && node --check scripts/forex/research-core.js
       - name: Validate ordered D1 migrations and append-only invariants
         run: python3 scripts/validate_migrations.py
