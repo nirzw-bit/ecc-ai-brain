@@ -125,15 +125,33 @@ def read_mt5_bars(source, timezone_name):
 
 def freshness_status(rows, acquired_at):
     now = acquired_at.astimezone(timezone.utc)
-    latest_end = datetime.fromtimestamp(rows[-1]["timestamp"] + 60, timezone.utc)
-    age = (now - latest_end).total_seconds()
-    limit = WEEKEND_MAX_AGE if now.weekday() >= 5 else WEEKDAY_MAX_AGE
+    as_of = now.timestamp()
+    completed = [row for row in rows if row["timestamp"] + 60 <= as_of]
+    future = [row for row in rows if row["timestamp"] > as_of + CLOCK_SKEW_SECONDS]
     errors = []
-    if age < -CLOCK_SKEW_SECONDS:
-        errors.append("latest M1 candle is in the future beyond clock-skew tolerance")
-    if age > limit:
-        errors.append("latest completed M1 candle is stale: %.2f hours exceeds %.2f hours" % (age / 3600, limit / 3600))
-    return {"status": "PASS" if not errors else "FAIL", "latest_m1_start_utc": datetime.fromtimestamp(rows[-1]["timestamp"], timezone.utc).isoformat(), "age_hours": round(max(0, age) / 3600, 3), "max_age_hours": limit / 3600, "errors": errors}
+    if not completed:
+        errors.append("no completed M1 candle exists at acquisition time")
+        latest = None
+        age = None
+    else:
+        latest = completed[-1]
+        latest_end = datetime.fromtimestamp(latest["timestamp"] + 60, timezone.utc)
+        age = (now - latest_end).total_seconds()
+        limit = WEEKEND_MAX_AGE if now.weekday() >= 5 else WEEKDAY_MAX_AGE
+        if age > limit:
+            errors.append("latest completed M1 candle is stale: %.2f hours exceeds %.2f hours" % (age / 3600, limit / 3600))
+    if future:
+        errors.append("source contains M1 timestamps more than five minutes in the future")
+    limit = WEEKEND_MAX_AGE if now.weekday() >= 5 else WEEKDAY_MAX_AGE
+    return {
+        "status": "PASS" if not errors else "FAIL",
+        "latest_completed_m1_start_utc": datetime.fromtimestamp(latest["timestamp"], timezone.utc).isoformat() if latest else None,
+        "age_hours": round(max(0, age) / 3600, 3) if age is not None else None,
+        "max_age_hours": limit / 3600,
+        "forming_or_incomplete_m1_rows": len(rows) - len(completed),
+        "future_rows": len(future),
+        "errors": errors
+    }
 
 def aggregate(rows, step, as_of):
     groups = {}
