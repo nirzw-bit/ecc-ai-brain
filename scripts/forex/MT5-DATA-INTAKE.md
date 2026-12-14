@@ -53,3 +53,22 @@ Do not run DCA/grid backtests until all mandatory acceptance gates pass.
 ## Current integration status
 
 **BLOCKED / NOT RUN:** No MT5 export file is present in this repository. This document does not claim a dataset has been acquired or accepted. The existing HistData archive remains stale and rejected for current research.
+
+
+## Standard-library import adapter
+
+The repository includes `scripts/forex/mt5_import.py`. It accepts an MT5 M1 Bars CSV with DATE/TIME or DATETIME/TIMESTAMP plus OHLC columns, normalizes timestamps using the explicitly supplied IANA timezone, rejects duplicate/out-of-order rows and invalid OHLC, excludes forming higher-timeframe buckets, hashes the original and normalized files, and produces H1/H4 candidates.
+
+From the repository root:
+
+```bash
+python3 scripts/forex/mt5_import.py \
+  --input "/path/to/GBPUSD-M1.csv" \
+  --timezone "Africa/Kampala" \
+  --broker "Broker label from MT5" \
+  --server "Server label from MT5"
+```
+
+Replace the timezone with the verified broker-server timezone; `Africa/Kampala` is only an example and must not be assumed. On Windows, use `py` instead of `python3` if required.
+
+Outputs are written to `data/mt5/` by default. The report status `CANDIDATE` means the import and freshness check completed; it is **not** historical acceptance. A separate independent reconciliation, ATR reproduction and manual gap review remain mandatory. A stale import returns `BLOCKED` and a non-zero exit code.
