@@ -56,6 +56,9 @@ The console uses the adjacent `research-core.js` module. Serve it over localhost
 ### Included functions
 
 - Risk budget and theoretical position-size calculation using an explicitly supplied pip value per lot.
+- Hypothetical BUY/SELL pip movement and net P/L using explicitly supplied transaction costs.
+- Wilder ATR(14) calculation from a locally selected OHLC CSV.
+- Single-active-basket, daily-loss and research-drawdown configuration gates.
 - ATR spacing at 0.5, 0.75 and 1.0 multiples.
 - DCA/grid configuration guardrails.
 - Equal-size basket gross exposure calculation.
