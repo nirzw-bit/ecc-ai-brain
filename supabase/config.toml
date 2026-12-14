@@ -1,0 +1,4 @@
+# ECC Supabase function configuration.
+# The ingestion handler performs its own constant-time Vault-token check.
+[functions.ecc-forex-ingest]
+verify_jwt = false
