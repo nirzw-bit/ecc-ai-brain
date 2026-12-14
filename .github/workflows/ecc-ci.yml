@@ -21,6 +21,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
+      - name: Run standard-library Forex data-intake tests
+        run: python3 -m unittest discover -s scripts/forex -p 'test_*.py' -v
       - name: Apply migrations to isolated local D1
         run: npx wrangler d1 migrations apply ecc-orbit-local-test --local --config wrangler.local.toml
       - name: Local Worker authorization smoke test
