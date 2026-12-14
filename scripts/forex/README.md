@@ -31,3 +31,45 @@ HistData M1 is a sparse provider export, not a guaranteed one-row-per-clock-minu
 - The supplied 26 November 2026 GBPUSD H1/H4 screenshot observations are stored in `scripts/forex/fixtures/mt5-reference-gbpusd-20261126.json`.
 - The observation is timestamped in Africa/Kampala UTC+03:00. Broker server timezone, candle boundaries, price side and broker identity remain unknown; both screenshot candles were forming.
 - ATR comparison returns `NOT_COMPARABLE` until timeframe alignment, broker candle boundaries, price basis and ATR calculation settings are established. Values are not forced to match.
+
+
+## Offline research console
+
+A dependency-free, local browser interface is available at `scripts/forex/research-console.html`.
+
+### Launch (desktop)
+
+From the repository root, run:
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open:
+
+`http://localhost:8000/scripts/forex/research-console.html`
+
+Stop the local server with `Ctrl+C`.
+
+The console uses the adjacent `research-core.js` module. Serve it over localhost rather than opening the HTML with a `file://` URL, because browser module imports are restricted for local files.
+
+### Included functions
+
+- Risk budget and theoretical position-size calculation using an explicitly supplied pip value per lot.
+- ATR spacing at 0.5, 0.75 and 1.0 multiples.
+- DCA/grid configuration guardrails.
+- Equal-size basket gross exposure calculation.
+- JSON configuration export and print-to-PDF.
+- Explicit historical-data, broker-cost, MT5-alignment and execution status.
+
+### Limitations
+
+- This is an offline calculator and configuration interface, not a market-data terminal.
+- No broker connection, credentials, order functions, trading signals or backtest execution are included.
+- Account currency, pip value per lot, stop distance and other broker-specific inputs must be verified independently.
+- The last accepted historical dataset remains unavailable. The stale November 2026 artifact is not approved for current analysis or backtesting.
+- A strategy status of `CONFIG_VALID_ONLY` means only that the entered configuration meets the coded limits. It is not strategy validation or permission to trade.
+
+### Tests
+
+The mathematical core is covered by `tests/forex-research-core.test.js` and runs with the repository's existing `npm test` command.
