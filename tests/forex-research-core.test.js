@@ -74,7 +74,7 @@ describe("ECC Forex research mathematics", () => {
     expect(result.netPnl).toBe(50);
     expect(result.winRatePct).toBe(50);
     expect(result.expectancy).toBe(12.5);
-    expect(result.profitFactor).toBe(2.5);
+    expect(result.profitFactor).toBeCloseTo(125 / 75);
     expect(result.maxDrawdownAbsolute).toBe(50);
   });
 });
