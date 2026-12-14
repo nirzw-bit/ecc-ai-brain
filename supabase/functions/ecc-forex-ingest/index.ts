@@ -1,6 +1,4 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2";
-
 type TwelveDataValue = {
   datetime: string;
   open: string;
@@ -83,34 +81,59 @@ Deno.serve(async (req: Request) => {
     return json({ error: "method_not_allowed" }, 405);
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  let supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  if (supabaseUrl.endsWith("/")) supabaseUrl = supabaseUrl.slice(0, -1);
+  const modernSecretRaw = Deno.env.get("SUPABASE_SECRET_KEYS") ?? "";
+  let serviceRoleKey = "";
+  let legacyJwt = false;
+  if (modernSecretRaw) {
+    try {
+      const secretKeys = JSON.parse(modernSecretRaw) as Record<string, unknown>;
+      if (typeof secretKeys.default === "string") serviceRoleKey = secretKeys.default;
+    } catch {
+      console.error("ecc_forex_ingest_invalid_secret_keys_json");
+    }
+  }
+  if (!serviceRoleKey) {
+    serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    legacyJwt = Boolean(serviceRoleKey);
+  }
   const twelveDataKey = Deno.env.get("TWELVE_DATA_API_KEY") ?? "";
 
   if (!supabaseUrl || !serviceRoleKey || !twelveDataKey) {
+    console.error("ecc_forex_ingest_configuration_presence", {
+      hasSupabaseUrl: Boolean(supabaseUrl),
+      hasModernSecretKeys: Boolean(modernSecretRaw),
+      hasLegacyServiceRoleKey: Boolean(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")),
+      hasResolvedSupabaseKey: Boolean(serviceRoleKey),
+      hasTwelveDataApiKey: Boolean(twelveDataKey),
+    });
     return json({ error: "server_configuration_missing" }, 503);
   }
 
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: { "X-ECC-Endpoint": "ecc-forex-ingest" } },
-  });
+  const supabaseHeaders = (extra: Record<string, string> = {}) => {
+    const headers = new Headers({ apikey: serviceRoleKey, ...extra });
+    if (legacyJwt) headers.set("Authorization", `Bearer ${serviceRoleKey}`);
+    return headers;
+  };
 
-  const authorization = req.headers.get("Authorization") ?? "";
-  const suppliedToken = authorization.startsWith("Bearer ")
-    ? authorization.slice(7)
-    : "";
+  const suppliedToken = req.headers.get("x-ecc-ingest-token") ?? "";
+  if (!suppliedToken) return json({ error: "unauthorized" }, 401);
 
-  const { data: expectedToken, error: tokenError } = await supabase.rpc(
-    "ecc_forex_get_ingest_token",
-  );
-
-  if (
-    tokenError ||
-    typeof expectedToken !== "string" ||
-    !suppliedToken ||
-    !constantTimeEqual(suppliedToken, expectedToken)
-  ) {
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetch(`${supabaseUrl}/rest/v1/rpc/ecc_forex_get_ingest_token`, {
+      method: "POST",
+      headers: supabaseHeaders({ "Content-Type": "application/json", "Accept": "application/json" }),
+      body: "{}",
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    return json({ error: "internal_auth_service_unavailable" }, 502);
+  }
+  if (!tokenResponse.ok) return json({ error: "internal_auth_lookup_failed", status: tokenResponse.status }, 502);
+  const expectedToken = await tokenResponse.json().catch(() => null);
+  if (typeof expectedToken !== "string" || !constantTimeEqual(suppliedToken, expectedToken)) {
     return json({ error: "unauthorized" }, 401);
   }
 
@@ -218,17 +241,26 @@ Deno.serve(async (req: Request) => {
 
   let insertedOrUpdated = 0;
   if (completeRows.length > 0) {
-    const { data, error } = await supabase
-      .from("ecc_forex_market_candles")
-      .upsert(completeRows, {
-        onConflict: "provider,symbol,timeframe,candle_time",
-      })
-      .select("id");
-
-    if (error) {
-      return json({ error: "database_upsert_failed", code: error.code ?? null }, 500);
+    const upsertUrl = new URL(`${supabaseUrl}/rest/v1/ecc_forex_market_candles`);
+    upsertUrl.searchParams.set("on_conflict", "provider,symbol,timeframe,candle_time");
+    let dbResponse: Response;
+    try {
+      dbResponse = await fetch(upsertUrl, {
+        method: "POST",
+        headers: supabaseHeaders({
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+          "Prefer": "resolution=merge-duplicates,return=representation",
+        }),
+        body: JSON.stringify(completeRows),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch {
+      return json({ error: "database_upsert_network_error" }, 502);
     }
-    insertedOrUpdated = data?.length ?? 0;
+    if (!dbResponse.ok) return json({ error: "database_upsert_failed", status: dbResponse.status }, 500);
+    const savedRows = await dbResponse.json().catch(() => []);
+    insertedOrUpdated = Array.isArray(savedRows) ? savedRows.length : 0;
   }
 
   const latestCandleTime = completeRows
