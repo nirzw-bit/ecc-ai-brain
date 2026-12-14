@@ -33,9 +33,12 @@ describe("ECC Forex research mathematics", () => {
   );
 
   it("caps a basket at three equal-size entries", () => {
-    expect(calculateBasketExposure({
+    const exposure = calculateBasketExposure({
       entries: 3, lotsPerEntry: 0.1, stopPips: 20, pipValuePerLot: 10
-    })).toEqual({ entries: 3, totalLots: 0.30000000000000004, modeledLoss: 60 });
+    });
+    expect(exposure.entries).toBe(3);
+    expect(exposure.totalLots).toBeCloseTo(0.3);
+    expect(exposure.modeledLoss).toBeCloseTo(60);
     expect(() => calculateBasketExposure({
       entries: 4, lotsPerEntry: 0.1, stopPips: 20, pipValuePerLot: 10
     })).toThrow(/1–3/);
