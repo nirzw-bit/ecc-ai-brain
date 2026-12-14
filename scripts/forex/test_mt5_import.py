@@ -120,7 +120,7 @@ class Mt5ImportTests(unittest.TestCase):
             h1_path = out / "gbpusd-h1-bid.csv"
             with h1_path.open(newline="", encoding="utf-8") as f:
                 published = list(csv.DictReader(f))
-            published[0]["close"] = "1.99999"
+            published[0]["close"] = "1.25010"
             with h1_path.open("w", newline="", encoding="utf-8") as f:
                 writer = csv.DictWriter(f, fieldnames=published[0].keys())
                 writer.writeheader()
