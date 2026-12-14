@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   calculateRiskBudget, calculatePositionSize, calculateAtrSpacing,
   calculateBasketExposure, weightedAverageEntry, validateStrategyConfig,
-  calculateDrawdownPct, summarizeTrades
+  calculateDrawdownPct, summarizeTrades, calculatePipsDifference,
+  calculateTradePnl, calculateWilderAtr, checkResearchStops
 } from "../scripts/forex/research-core.js";
 
 describe("ECC Forex research mathematics", () => {
@@ -70,6 +71,51 @@ describe("ECC Forex research mathematics", () => {
 
   it("calculates percentage drawdown from peak equity", () => {
     expect(calculateDrawdownPct(10000, 9500)).toBeCloseTo(5);
+  });
+
+  it("blocks a second basket and enforces daily loss and drawdown stops", () => {
+    expect(validateStrategyConfig({
+      strategy: "dca", entries: 1, lots: 0.1, riskPct: 0.5, activeBaskets: 1
+    }).status).toBe("BLOCKED");
+    expect(validateStrategyConfig({
+      strategy: "dca", entries: 1, lots: 0.1, riskPct: 0.5, dailyLossPct: 1
+    }).status).toBe("BLOCKED");
+    expect(validateStrategyConfig({
+      strategy: "dca", entries: 1, lots: 0.1, riskPct: 0.5, drawdownPct: 5
+    }).status).toBe("BLOCKED");
+    expect(checkResearchStops({
+      dayStartEquity: 10000, currentEquity: 9900, peakEquity: 10000, activeBaskets: 0
+    }).status).toBe("BLOCKED");
+  });
+
+  it("calculates signed GBPUSD pip movement and cost-aware hypothetical PnL", () => {
+    expect(calculatePipsDifference(1.25, 1.252)).toBeCloseTo(20);
+    const buy = calculateTradePnl({
+      side: "BUY", entryPrice: 1.25, exitPrice: 1.252, lots: 0.1,
+      pipValuePerLot: 10, costs: 2
+    });
+    expect(buy.pips).toBeCloseTo(20);
+    expect(buy.grossPnl).toBeCloseTo(20);
+    expect(buy.netPnl).toBeCloseTo(18);
+    const sell = calculateTradePnl({
+      side: "SELL", entryPrice: 1.252, exitPrice: 1.25, lots: 0.1,
+      pipValuePerLot: 10, costs: 2
+    });
+    expect(sell.netPnl).toBeCloseTo(18);
+    expect(() => calculateTradePnl({
+      side: "BUY", entryPrice: 1.25, exitPrice: 1.252, lots: 0.1, pipValuePerLot: 10
+    })).toThrow(/explicitly supplied/);
+  });
+
+  it("calculates Wilder ATR(14) from OHLC bars", () => {
+    const bars = Array.from({ length: 15 }, () => ({
+      high: 1.001, low: 0.999, close: 1.000
+    }));
+    const result = calculateWilderAtr(bars, 14);
+    expect(result.atrPrice).toBeCloseTo(0.002);
+    expect(result.atrPips).toBeCloseTo(20);
+    expect(result.trueRangeCount).toBe(14);
+    expect(() => calculateWilderAtr(bars.slice(0, 10), 14)).toThrow(/period/);
   });
 
   it("summarizes closed research trades", () => {
