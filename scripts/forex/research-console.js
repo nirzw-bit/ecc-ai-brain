@@ -43,8 +43,9 @@ $("checkStrategy").addEventListener("click", () => {
   const r = validateStrategyConfig({
     strategy, entries: num("count"), levels: num("count"), lots: num("lots"),
     riskPct: num("basketRisk"), rangingFilterVerified: $("rangeVerified").checked,
-    activeBaskets: num("activeBaskets"), dailyLossPct: num("dailyLossPct"),
-    drawdownPct: num("drawdownPct")
+    activeBaskets: $("activeBaskets").value === "" ? NaN : num("activeBaskets"),
+    dailyLossPct: $("dailyLossPct").value === "" ? NaN : num("dailyLossPct"),
+    drawdownPct: $("drawdownPct").value === "" ? NaN : num("drawdownPct")
   });
   const title = r.status === "BLOCKED" ? "BLOCKED" : "CONFIGURATION VALID ONLY";
   show("strategyResult", "<strong>" + title + "</strong><br>" +
@@ -111,8 +112,8 @@ $("export").addEventListener("click", () => {
       atrPips: $("atr").value || null, atrMultiplier: $("multiplier").value,
       strategy: $("strategy").value, entriesOrLevels: $("count").value,
       lotsPerEntry: $("lots").value || null, basketRiskPct: $("basketRisk").value,
-      activeBaskets: $("activeBaskets").value, dailyLossPct: $("dailyLossPct").value,
-      drawdownPct: $("drawdownPct").value, rangingFilterVerified: $("rangeVerified").checked
+      activeBaskets: $("activeBaskets").value || null, dailyLossPct: $("dailyLossPct").value || null,
+      drawdownPct: $("drawdownPct").value || null, rangingFilterVerified: $("rangeVerified").checked
     },
     guardrails: LIMITS,
     dataGates: {
