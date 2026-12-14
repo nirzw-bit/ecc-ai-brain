@@ -51,7 +51,7 @@ Then open:
 
 Stop the local server with `Ctrl+C`.
 
-The console uses the adjacent `research-core.js` module. Serve it over localhost rather than opening the HTML with a `file://` URL, because browser module imports are restricted for local files.
+The console uses the adjacent `research-console.js` and `research-core.js` modules. Serve it over localhost rather than opening the HTML with a `file://` URL, because browser module imports are restricted for local files.
 
 ### Included functions
 
